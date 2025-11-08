@@ -578,7 +578,7 @@ export default function Analytics() {
     ];
 
     const healthDetails: InsightDetail[] = [
-      {
+    {
         label: "Stockout impact",
         value: stockoutFrequency,
         description: `${stockoutFrequency}% of SKUs near threshold`,
@@ -681,8 +681,8 @@ export default function Analytics() {
         icon: Layers,
         route: "/inventory",
         description: "Summed holding cost for all tracked SKUs.",
-      },
-      {
+    },
+    {
         label: "Best selling day",
         value: bestSellingDay ? `${bestSellingDay.day} · ${formatCurrency(bestSellingDay.sales)}` : "No sales yet",
         icon: LineChartIcon,
@@ -735,8 +735,8 @@ export default function Analytics() {
         icon: CalendarRange,
         details: forecastDetails,
         description: "Projected demand curve derived from trailing averages.",
-      },
-      {
+    },
+    {
         label: "Supplier lead time",
         value: supplierSummary,
         icon: ShoppingCart,
@@ -882,7 +882,7 @@ export default function Analytics() {
             label: insight.label,
             value: 0,
             description: insight.description,
-          },
+    },
         ],
       });
     }
@@ -893,7 +893,7 @@ export default function Analytics() {
       <div className="analytics-page space-y-8 p-6 md:p-8">
         <div className="print-page-one space-y-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div>
+        <div>
               <div className="flex items-center gap-3">
                 <h1 className="text-3xl font-bold tracking-tight">Analytics</h1>
                 {isFetching && <Loader2 className="h-5 w-5 animate-spin text-primary" />}
@@ -976,9 +976,9 @@ export default function Analytics() {
                 Export PDF
               </Button>
             </div>
-          </div>
+        </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="summary-grid grid gap-3 sm:grid-cols-3">
             <Card className="border-border/60 bg-secondary/40">
               <CardContent className="flex items-center justify-between gap-2 py-3">
                 <div>
@@ -1050,7 +1050,7 @@ export default function Analytics() {
             </Card>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="kpi-grid grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {KPI_CONFIG.map((item) => {
               const value = kpiData[item.key];
               const Icon = item.icon;
@@ -1104,7 +1104,7 @@ export default function Analytics() {
         </div>
 
         <div className="print-page-two space-y-6">
-          <Card className="filters-card border-border/60">
+          <Card className="filters-card print-hidden border-border/60">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Filters</CardTitle>
               <CardDescription className="text-xs">
@@ -1165,10 +1165,10 @@ export default function Analytics() {
           <div className="print-page-two-content grid gap-6 xl:grid-cols-2">
             <div className="space-y-6">
               <Card className="overflow-hidden">
-                <CardHeader>
-                  <CardTitle>Weekly Sales vs Inventory</CardTitle>
+            <CardHeader>
+              <CardTitle>Weekly Sales vs Inventory</CardTitle>
                   <CardDescription>Track revenue alongside simulated inventory drawdown.</CardDescription>
-                </CardHeader>
+            </CardHeader>
                 <CardContent className="h-[320px]">
                   {loadingState ? (
                     <Skeleton className="h-full w-full rounded-lg" />
@@ -1192,17 +1192,17 @@ export default function Analytics() {
                           }
                         }}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                        <XAxis dataKey="day" stroke="hsl(var(--muted-foreground))" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis dataKey="day" stroke="hsl(var(--muted-foreground))" />
                         <YAxis yAxisId="left" stroke="hsl(var(--muted-foreground))" />
                         <YAxis yAxisId="right" orientation="right" stroke="hsl(var(--muted-foreground))" />
                         <RechartTooltip
-                          contentStyle={{
-                            backgroundColor: "hsl(var(--card))",
-                            border: "1px solid hsl(var(--border))",
+                    contentStyle={{ 
+                      backgroundColor: "hsl(var(--card))", 
+                      border: "1px solid hsl(var(--border))",
                             borderRadius: "var(--radius)",
-                          }}
-                        />
+                    }} 
+                  />
                         <Line
                           yAxisId="left"
                           type="monotone"
@@ -1217,17 +1217,17 @@ export default function Analytics() {
                           stroke="hsl(var(--secondary-foreground))"
                           strokeWidth={2}
                         />
-                      </LineChart>
-                    </ResponsiveContainer>
+                </LineChart>
+              </ResponsiveContainer>
                   )}
-                </CardContent>
-              </Card>
+            </CardContent>
+          </Card>
 
-              <Card>
-                <CardHeader>
+          <Card>
+            <CardHeader>
                   <CardTitle>Inventory value by category</CardTitle>
                   <CardDescription>Estimate holding value for categories.</CardDescription>
-                </CardHeader>
+            </CardHeader>
                 <CardContent className="h-[300px]">
                   {loadingState ? (
                     <Skeleton className="h-full w-full rounded-lg" />
@@ -1346,29 +1346,29 @@ export default function Analytics() {
                           }
                         }}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                         <XAxis dataKey="category" stroke="hsl(var(--muted-foreground))" />
-                        <YAxis stroke="hsl(var(--muted-foreground))" />
+                  <YAxis stroke="hsl(var(--muted-foreground))" />
                         <RechartTooltip
-                          contentStyle={{
-                            backgroundColor: "hsl(var(--card))",
-                            border: "1px solid hsl(var(--border))",
+                    contentStyle={{ 
+                      backgroundColor: "hsl(var(--card))", 
+                      border: "1px solid hsl(var(--border))",
                             borderRadius: "var(--radius)",
-                          }}
+                    }} 
                           formatter={(value: number) => [formatCurrency(value), "Revenue"]}
-                        />
+                  />
                         <Bar dataKey="revenue" radius={[8, 8, 0, 0]} fill="hsl(var(--primary))" />
-                      </BarChart>
-                    </ResponsiveContainer>
+                </BarChart>
+              </ResponsiveContainer>
                   )}
-                </CardContent>
-              </Card>
+            </CardContent>
+          </Card>
 
-              <Card>
-                <CardHeader>
+        <Card>
+          <CardHeader>
                   <CardTitle>Profit margin vs. turnover</CardTitle>
                   <CardDescription>Highlight efficient menu items.</CardDescription>
-                </CardHeader>
+          </CardHeader>
                 <CardContent className="h-[300px]">
                   {loadingState ? (
                     <Skeleton className="h-full w-full rounded-lg" />
@@ -1413,8 +1413,8 @@ export default function Analytics() {
                   )}
                 </CardContent>
               </Card>
-            </div>
-          </div>
+                  </div>
+                  </div>
 
           <Card className="print-hidden xl:col-span-2">
             <CardHeader>
@@ -1432,7 +1432,7 @@ export default function Analytics() {
                         {day}
                       </span>
                     ))}
-                  </div>
+                </div>
                   <div className="grid grid-cols-7 gap-2">
                     {inventoryHeatmap.map((row) => (
                       <div key={row.day} className="space-y-1">
@@ -1465,8 +1465,8 @@ export default function Analytics() {
                               </p>
                             </TooltipContent>
                           </Tooltip>
-                        ))}
-                      </div>
+              ))}
+            </div>
                     ))}
                   </div>
                   <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
@@ -1476,11 +1476,11 @@ export default function Analytics() {
                   </div>
                 </div>
               )}
-            </CardContent>
-          </Card>
+          </CardContent>
+        </Card>
         </div>
 
-        <div className="print-hidden ai-section grid gap-6 lg:grid-cols-2">
+        <div className="ai-section print-hidden grid gap-6 lg:grid-cols-2">
           <Card className="ai-card lg:col-span-2">
             <CardHeader>
               <div className="flex items-center justify-between gap-4">

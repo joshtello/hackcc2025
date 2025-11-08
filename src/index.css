@@ -130,105 +130,117 @@ All colors MUST be HSL.
 
 @media print {
   body {
-    @apply bg-white text-black;
+    color: #000 !important;
+    background: #fff !important;
+    font-size: 11pt !important;
+    line-height: 1.35 !important;
   }
 
-  /* Hide navigation and interactive chrome */
+  * {
+    box-shadow: none !important;
+    background-image: none !important;
+  }
+
   .sidebar,
-  [data-sidebar],
-  [data-sidebar="trigger"],
-  [data-sidebar="rail"],
-  [data-sidebar="content"],
-  [data-sidebar="footer"],
   header,
   nav,
   .notifications-popover,
-  button[data-hide-print],
+  .export-buttons,
+  .filters-card,
+  button,
+  a,
   .print-hidden {
     display: none !important;
   }
 
-  /* Hide filters and export buttons */
-  .filters-card,
-  .filters-card *,
-  .export-buttons,
-  .export-buttons * {
-    display: none !important;
-  }
-
-  /* Ensure main content spans full width */
   main,
   #root,
   .analytics-page {
     width: 100% !important;
     margin: 0 !important;
-    padding: 0.35in !important;
+    padding: 0.5in 0.6in !important;
   }
 
-  /* Adjust grid layout for print */
-  .analytics-page .grid,
-  .analytics-page .xl\:grid-cols-2,
-  .analytics-page .lg\:grid-cols-2,
-  .analytics-page .md\:grid-cols-2,
-  .analytics-page .md\:grid-cols-3 {
+  h1 {
+    font-size: 20pt !important;
+    margin-bottom: 0.25in !important;
+  }
+
+  .summary-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 0.3in !important;
+    margin-bottom: 0.4in !important;
+  }
+
+  .summary-grid .card {
+    border: none !important;
+    padding: 0 !important;
+  }
+
+  .summary-grid .card-content {
+    padding: 0 !important;
+  }
+
+  .kpi-grid {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 0.6rem !important;
+    gap: 0.35in !important;
+    margin-bottom: 0.4in !important;
   }
 
-  .analytics-page .grid.print-single-column {
-    display: block !important;
+  .kpi-grid .card {
+    border: none !important;
+    padding: 0 !important;
   }
 
-  .analytics-page .grid > * {
-    break-inside: avoid;
-    page-break-inside: avoid;
+  .kpi-grid .card-header {
+    padding: 0 0 0.1in 0 !important;
   }
 
-  /* Reduce card padding for print */
-  .analytics-page .card,
-  .analytics-page .card-content,
-  .analytics-page .card-header {
-    padding: 0.5rem 0.7rem !important;
-    box-shadow: none !important;
-    border-radius: 0.4rem !important;
+  .kpi-grid .card-content {
+    padding: 0 !important;
   }
 
-  /* Keep pie chart labels visible */
-  .analytics-page svg text {
-    fill: #111 !important;
-    font-size: 10px !important;
+  .print-page-two-content {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.35in !important;
+    margin-bottom: 0.5in !important;
   }
 
-  /* Tailor AI section */
-  .analytics-page .ai-section {
-    page-break-before: always;
-    margin-top: 0 !important;
+  .print-page-two-content .card {
+    border: none !important;
+    padding: 0 !important;
   }
 
-  .ai-card {
-    page-break-after: auto;
+  .print-page-two-content .card-header {
+    padding: 0 0 0.1in 0 !important;
   }
 
-  .ai-card .grid {
-    display: contents !important;
+  .print-page-two-content .card-content {
+    padding: 0 !important;
+    min-height: auto !important;
   }
 
-  .ai-card .grid > * {
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
+  .print-page-two-content svg {
+    width: 100% !important;
+    height: 3in !important;
   }
 
-  /* Page break separation */
+  .print-page-two-content svg text {
+    fill: #000 !important;
+  }
+
+  @page {
+    margin: 0.5in 0.6in;
+  }
+
   .print-page-one {
     page-break-after: always;
   }
 
   .print-page-two {
     page-break-after: always;
-  }
-
-  @page {
-    margin: 0.3in 0.35in;
   }
 }
