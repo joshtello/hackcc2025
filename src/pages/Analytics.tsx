@@ -1,27 +1,20 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   Line,
   LineChart,
-  Pie,
-  PieChart,
   ResponsiveContainer,
-  Scatter,
-  ScatterChart,
   Tooltip as RechartTooltip,
   XAxis,
   YAxis,
 } from "recharts";
 import {
-  Activity,
   AlertTriangle,
   ArrowUpRight,
   BarChart3,
-  Bell,
   BrainCircuit,
   CalendarRange,
   Download,
@@ -33,20 +26,28 @@ import {
   ShieldCheck,
   ShoppingCart,
   TrendingUp,
+  Trash2,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { supabase } from "@/integrations/supabase/client";
+import { useWeeklySalesData } from "@/hooks/useSalesRecords";
+import { useIngredients, useLowStockIngredients } from "@/hooks/useIngredients";
+import { useMenuItemWithSales } from "@/hooks/useMenuItems";
+import { useNotifications } from "@/hooks/useNotifications";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useNavigate } from "react-router-dom";
+import { NotificationsButton } from "@/components/NotificationsButton";
+import { calculateWasteSummary } from "@/lib/wasteAnalysis";
 
 type DrilldownContext =
   | {
@@ -96,16 +97,14 @@ type InsightDetail = {
 type InsightItem = {
   label: string;
   value: string;
-  icon: typeof Layers;
+  icon: LucideIcon;
   route?: string;
   description?: string;
   details?: InsightDetail[];
 };
 
 const KPI_CONFIG = [
-  { key: "revenueToday", label: "Revenue Today", icon: TrendingUp },
   { key: "inventoryValue", label: "Total Inventory Value", icon: Package },
-  { key: "ordersPending", label: "Orders Pending", icon: ShoppingCart },
   { key: "lowStockItems", label: "Low Stock Items", icon: AlertTriangle },
 ] as const;
 
@@ -117,21 +116,6 @@ const DATE_RANGE_OPTIONS = [
 
 const HOUR_SEGMENTS = ["06:00", "09:00", "12:00", "15:00", "18:00", "21:00"];
 const DAY_SEGMENTS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-const CATEGORY_COLORS = [
-  "hsl(217 90% 50%)",
-  "hsl(142 70% 45%)",
-  "hsl(261 70% 55%)",
-  "hsl(14 90% 54%)",
-  "hsl(48 100% 50%)",
-  "hsl(190 90% 45%)",
-  "hsl(320 70% 55%)",
-  "hsl(200 80% 35%)",
-  "hsl(110 65% 45%)",
-  "hsl(275 65% 60%)",
-  "hsl(355 75% 55%)",
-  "hsl(30 80% 55%)",
-];
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("en-US", {
@@ -206,7 +190,6 @@ export default function Analytics() {
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [locationFilter, setLocationFilter] = useState<string>("all");
   const [drilldown, setDrilldown] = useState<DrilldownContext>(null);
-  const [alertsOpen, setAlertsOpen] = useState(false);
 
   const {
     data: rawSales = [],
@@ -223,6 +206,9 @@ export default function Analytics() {
       return json.filter((record) => (record.store_location || "").toLowerCase().includes("manhattan"));
     },
   });
+
+  const { data: ingredients = [] } = useIngredients();
+  const { data: lowStockIngredients = [], isLoading: loadingLowStock } = useLowStockIngredients();
 
   const salesRecords = useMemo(() => parseSales(rawSales), [rawSales]);
 
@@ -251,14 +237,6 @@ export default function Analytics() {
       return categoryMatch && locationMatch;
     });
   }, [filteredByDate, categoryFilter, locationFilter]);
-
-  const revenueToday = useMemo(() => {
-    if (!latestDate) return 0;
-    const todayKey = latestDate.toISOString().split("T")[0];
-    return filteredRecords
-      .filter((record) => record.dateKey === todayKey)
-      .reduce((sum, record) => sum + record.revenue, 0);
-  }, [filteredRecords, latestDate]);
 
   const totalRevenue = useMemo(() => filteredRecords.reduce((sum, record) => sum + record.revenue, 0), [
     filteredRecords,
@@ -299,22 +277,21 @@ export default function Analytics() {
     }));
   }, [filteredRecords]);
 
+  const lowStockCount = lowStockIngredients.length;
+
   const lowStockProducts = useMemo(
     () => productStats.filter((stat) => stat.totalQty < 30),
     [productStats],
   );
 
-  const lowStockCount = lowStockProducts.length;
-
   const totalInventoryValue = useMemo(() => {
-    if (!productStats.length) return 0;
-    return productStats.reduce((sum, stat) => sum + stat.avgPrice * (stat.totalQty + 25), 0);
-  }, [productStats]);
-
-  const ordersPending = useMemo(() => {
-    const demandUnits = filteredRecords.reduce((sum, record) => sum + record.qty, 0);
-    return Math.max(Math.round(demandUnits * 0.08 + lowStockCount * 0.6), 0);
-  }, [filteredRecords, lowStockCount]);
+    if (!ingredients.length) return 0;
+    return ingredients.reduce((sum, ingredient) => {
+      const quantity = Math.max(Number(ingredient.current_quantity) || 0, 0);
+      const cost = Math.max(Number(ingredient.cost_per_unit) || 0, 0);
+      return sum + quantity * cost;
+    }, 0);
+  }, [ingredients]);
 
   const weeklyRevenue = totalRevenue;
 
@@ -365,61 +342,7 @@ export default function Analytics() {
     return Array.from(map.entries()).map(([category, revenue]) => ({ category, revenue }));
   }, [filteredRecords]);
 
-  const inventoryValueByCategory = useMemo(() => {
-    const map = new Map<string, { value: number; count: number; qty: number }>();
-    productStats.forEach((stat) => {
-      if (!map.has(stat.category)) {
-        map.set(stat.category, { value: 0, count: 0, qty: 0 });
-      }
-      const entry = map.get(stat.category)!;
-      entry.value += stat.avgPrice * (stat.totalQty + 25);
-      entry.count += 1;
-      entry.qty += stat.totalQty;
-    });
-    return Array.from(map.entries()).map(([category, data]) => ({
-      category,
-      value: data.value,
-      count: data.count,
-      avgQty: data.count ? data.qty / data.count : 0,
-    }));
-  }, [productStats]);
-
-  const inventoryValueTotal = useMemo(
-    () => inventoryValueByCategory.reduce((sum, item) => sum + item.value, 0),
-    [inventoryValueByCategory],
-  );
-
-  const inventoryHeatmap = useMemo(() => {
-    const grid = DAY_SEGMENTS.map((day) => ({
-      day,
-      hours: HOUR_SEGMENTS.map((hour) => ({ hour, value: 0 })),
-    }));
-
-    filteredRecords.forEach((record) => {
-      const dayIndex = record.date.getDay();
-      const normalizedDay = (dayIndex + 6) % 7;
-      const bucket = grid[normalizedDay];
-      const closestHour = HOUR_SEGMENTS.reduce((prev, curr) => {
-        const currHour = Number(curr.split(":")[0]);
-        const prevHour = Number(prev.split(":")[0]);
-        return Math.abs(currHour - record.hour) < Math.abs(prevHour - record.hour) ? curr : prev;
-      });
-      const hourBucket = bucket.hours.find((hour) => hour.hour === closestHour);
-      if (hourBucket) {
-        hourBucket.value += record.qty;
-      }
-    });
-
-    const maxValue = Math.max(
-      ...grid.flatMap((day) => day.hours.map((bucket) => bucket.value)),
-      1,
-    );
-
-    return grid.map((day) => ({
-      day: day.day,
-      hours: day.hours.map((bucket) => ({ ...bucket, intensity: bucket.value / maxValue })),
-    }));
-  }, [filteredRecords]);
+  // Removed inventory heatmap and category value breakdowns (no longer displayed)
 
   const scatterData = useMemo(() => {
     return productStats
@@ -479,6 +402,18 @@ export default function Analytics() {
     return Math.round(Math.min(Math.max(average, 0), 100));
   }, [stockoutFrequency, wasteRatio, turnoverRate]);
 
+  const wasteSummary = useMemo(
+    () =>
+      calculateWasteSummary({
+        ingredients: ingredients ?? [],
+        sales: filteredRecords,
+        productStats,
+        lowStockProducts,
+        dateRange,
+      }),
+    [ingredients, filteredRecords, productStats, lowStockProducts, dateRange],
+  );
+
   const aiInsights = useMemo<InsightItem[]>(() => {
     const bestSellingDay = weeklySalesData.reduce(
       (best, entry) => (entry.sales > (best?.sales || 0) ? entry : best),
@@ -530,7 +465,7 @@ export default function Analytics() {
 
     const alertsSummary = lowStockCount
       ? `⚠️ ${lowStockCount} SKU${lowStockCount === 1 ? "" : "s"} trending low. Adjust production or reorder.`
-      : "✅ Healthy stock levels across the locations.";
+      : "✅ No critical low-stock alerts.";
 
     const supplierSummary = leadTimeTracker
       .map((entry) => `${entry.supplier}: ${entry.days}d`)
@@ -586,6 +521,33 @@ export default function Analytics() {
       },
       { label: "Waste pressure", value: wasteRatio, description: `${wasteRatio}% low performers`, valueType: "percent" },
       { label: "Velocity", value: turnoverRate, description: `${turnoverRate} avg turns / SKU`, valueType: "number" },
+    ];
+
+    const wasteInsightDetails: InsightDetail[] = [
+      {
+        label: "Over-ordering waste",
+        value: wasteSummary.over_ordered_value,
+        description: `${wasteSummary.details.overOrdering.over_ordered_qty.toFixed(1)} units flagged across top SKUs` ,
+        valueType: "currency",
+      },
+      {
+        label: "Ingredient shrink",
+        value: wasteSummary.ingredient_waste_value,
+        description: `${wasteSummary.details.ingredientWaste[0]?.ingredient ?? "Key categories"} leading loss`,
+        valueType: "currency",
+      },
+      {
+        label: "Storage incidents",
+        value: wasteSummary.storage_loss_value,
+        description: `${wasteSummary.details.storageHandling.incident_cause} most common cause`,
+        valueType: "currency",
+      },
+      {
+        label: "Staff waste",
+        value: wasteSummary.staff_waste_value,
+        description: `${wasteSummary.details.staffWaste[0]?.staff_label ?? "Shifts"} requires coaching`,
+        valueType: "currency",
+      },
     ];
 
     const narrativeMetrics = (() => {
@@ -703,13 +665,6 @@ export default function Analytics() {
         route: "/inventory",
       },
       {
-        label: "Inventory turnover",
-        value: `${turnoverRate} turns / SKU`,
-        icon: Activity,
-        details: turnoverLeaders,
-        description: "Highlights SKUs cycling fastest through the stores.",
-      },
-      {
         label: "Stockout frequency",
         value: `${stockoutFrequency}%`,
       icon: AlertTriangle,
@@ -720,6 +675,14 @@ export default function Analytics() {
         value: `${wasteRatio}%`,
       icon: Package,
         route: "/inventory",
+      },
+      {
+        label: "Waste footprint",
+        value: `${formatCurrency(wasteSummary.total_waste_value)} total`,
+        icon: Trash2,
+        route: "/analytics",
+        description: "Aggregated waste value across ordering, ingredient shrink, storage, supplier quality, and staffing.",
+        details: wasteInsightDetails,
       },
       {
         label: "Average margin",
@@ -751,16 +714,9 @@ export default function Analytics() {
       },
       {
         label: "AI narrative",
-        value: narrativeSummary,
+        value: wasteSummary.ai_insights,
         icon: BrainCircuit,
-        details: [
-          {
-            label: "AI summary",
-            value: 0,
-            description: narrativeSummary,
-          },
-          ...narrativeDetails,
-        ],
+        details: narrativeDetails,
         description: "Generated summary of notable shifts and emerging risks.",
       },
     ];
@@ -770,7 +726,7 @@ export default function Analytics() {
     weeklyRevenue,
     filteredRecords,
     lowStockCount,
-    lowStockProducts,
+    lowStockIngredients,
     turnoverRate,
     stockoutFrequency,
     wasteRatio,
@@ -780,36 +736,22 @@ export default function Analytics() {
     demandForecast,
     leadTimeTracker,
     inventoryHealthScore,
+    wasteSummary,
   ]);
 
+  const { alerts: baseAlerts, isLoading: notificationsLoading } = useNotifications();
   const alerts = useMemo(() => {
-    const items: Array<{ status: "green" | "yellow" | "red"; title: string; description: string; route: string }> = [];
-    if (lowStockCount > 0) {
-      items.push({
-        status: "red",
-        title: "Low stock skus",
-        description: `${lowStockCount} products are trending toward stockout.`,
-        route: "/inventory",
-      });
-    }
-    if (inventoryHealthScore < 60) {
-      items.push({
-        status: "yellow",
-        title: "Inventory health warning",
-        description: "Health score dipped below target. Review demand plan.",
+    const list = [...baseAlerts];
+    if (wasteSummary.total_waste_value > 0) {
+      list.unshift({
+        status: wasteSummary.total_waste_value > 250 ? "red" : "yellow",
+        title: "Waste impact detected",
+        description: `Avoidable waste totals ${formatCurrency(wasteSummary.total_waste_value)}. Review analytics for mitigation steps.`,
         route: "/analytics",
       });
     }
-    if (turnoverRate > 18) {
-      items.push({
-        status: "green",
-        title: "High turnover velocity",
-        description: "Top-performing SKUs are moving quickly—keep roasting schedule tight.",
-        route: "/menu",
-      });
-    }
-    return items;
-  }, [lowStockCount, inventoryHealthScore, turnoverRate]);
+    return list;
+  }, [baseAlerts, wasteSummary.total_waste_value]);
 
   const categoryOptions = useMemo(() => {
     const set = new Set<string>();
@@ -828,9 +770,7 @@ export default function Analytics() {
   }, [salesRecords]);
 
   const kpiData = {
-    revenueToday,
     inventoryValue: totalInventoryValue,
-    ordersPending,
     lowStockItems: lowStockCount,
   } as Record<(typeof KPI_CONFIG)[number]["key"], number>;
 
@@ -888,12 +828,14 @@ export default function Analytics() {
     }
   };
 
+  const notificationsFooter = <NotificationsButton loading={notificationsLoading} items={alerts} />;
+
   return (
-    <DashboardLayout>
+    <DashboardLayout sidebarFooter={notificationsFooter}>
       <div className="analytics-page space-y-8 p-6 md:p-8">
         <div className="print-page-one space-y-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div>
+            <div>
               <div className="flex items-center gap-3">
                 <h1 className="text-3xl font-bold tracking-tight">Analytics</h1>
                 {isFetching && <Loader2 className="h-5 w-5 animate-spin text-primary" />}
@@ -903,70 +845,6 @@ export default function Analytics() {
               </p>
             </div>
             <div className="export-buttons flex flex-wrap items-center gap-2">
-              <div className="notifications-popover">
-                <Popover open={alertsOpen} onOpenChange={setAlertsOpen}>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant={alerts.length ? "destructive" : "secondary"}
-                      className="gap-2 border border-border/70 px-3 py-2 shadow-sm"
-                    >
-                      <span className="relative flex items-center">
-                        <Bell className="h-4 w-4" />
-                        {alerts.length > 0 && (
-                          <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-background text-xs font-semibold text-destructive">
-                            {alerts.length}
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-sm font-medium">
-                        {alerts.length ? `${alerts.length} Notifications` : "Notifications"}
-                      </span>
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-80" align="end">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm font-semibold">Alerts & notifications</p>
-                        <Badge variant="outline" className="text-xs">
-                          {alerts.length ? "Action required" : "All clear"}
-                        </Badge>
-                      </div>
-                      {loadingState && (
-                        <div className="space-y-2">
-                          <Skeleton className="h-12 w-full rounded-lg" />
-                          <Skeleton className="h-12 w-full rounded-lg" />
-                        </div>
-                      )}
-                      {!loadingState && alerts.length === 0 && (
-                        <div className="rounded-lg border border-border/60 bg-secondary/40 p-4 text-sm text-muted-foreground">
-                          No critical alerts. Inventory performance is stable.
-                        </div>
-                      )}
-                      {!loadingState &&
-                        alerts.map((alert) => (
-                          <button
-                            key={alert.title}
-                            type="button"
-                            onClick={() => {
-                              navigate(alert.route);
-                              setAlertsOpen(false);
-                            }}
-                            className="flex w-full items-start gap-3 rounded-lg border border-border/60 bg-background p-3 text-left transition hover:border-primary/60 hover:bg-secondary/40"
-                          >
-                            <span className="text-lg leading-none">
-                              {alert.status === "red" ? "🔴" : alert.status === "yellow" ? "🟡" : "🟢"}
-                            </span>
-                            <div>
-                              <p className="font-medium text-foreground">{alert.title}</p>
-                              <p className="text-sm text-muted-foreground">{alert.description}</p>
-                            </div>
-                            <ArrowUpRight className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden />
-                          </button>
-                        ))}
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              </div>
               <Button variant="outline" onClick={handleExportCsv} className="gap-2">
                 <Download className="h-4 w-4" />
                 Export CSV
@@ -976,9 +854,9 @@ export default function Analytics() {
                 Export PDF
               </Button>
             </div>
-        </div>
+          </div>
 
-          <div className="summary-grid grid gap-3 sm:grid-cols-3">
+          <div className="summary-grid grid gap-3 sm:grid-cols-2">
             <Card className="border-border/60 bg-secondary/40">
               <CardContent className="flex items-center justify-between gap-2 py-3">
                 <div>
@@ -1004,30 +882,7 @@ export default function Analytics() {
             </Card>
             <Card className="border-border/60 bg-secondary/40">
               <CardContent className="flex items-center justify-between gap-2 py-3">
-                <div>
-                  <p className="flex items-center gap-1 text-xs uppercase tracking-wide text-muted-foreground">
-                    Turnover rate
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="flex h-4 w-4 items-center justify-center rounded-full border border-muted-foreground/60 text-[10px] font-semibold lowercase text-muted-foreground/80">
-                          i
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p>Average number of times each SKU sold through during the selected period.</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </p>
-                  <p className="text-xl font-semibold">{turnoverRate} / SKU</p>
-                </div>
-                <Badge variant="outline" className="shrink-0">
-                  Velocity
-                </Badge>
-              </CardContent>
-            </Card>
-            <Card className="border-border/60 bg-secondary/40">
-              <CardContent className="flex items-center justify-between gap-2 py-3">
-                <div>
+        <div>
                   <p className="flex items-center gap-1 text-xs uppercase tracking-wide text-muted-foreground">
                     Waste ratio
                     <Tooltip>
@@ -1068,15 +923,11 @@ export default function Analytics() {
                           </TooltipTrigger>
                           <TooltipContent>
                             <p>
-                              {item.key === "revenueToday"
-                                ? "Gross sales captured so far today."
-                                : item.key === "inventoryValue"
-                                  ? "Estimated holding value of current stock based on cost."
-                                  : item.key === "ordersPending"
-                                    ? "Projected orders awaiting fulfillment based on demand pressure."
-                                    : item.key === "lowStockItems"
-                                      ? "Count of SKUs trending toward their safety threshold."
-                                      : "Derived from the Coffee Shop Sales dataset."}
+                              {item.key === "inventoryValue"
+                                ? "Estimated holding value of current stock based on cost."
+                                : item.key === "lowStockItems"
+                                  ? "Count of SKUs trending toward their safety threshold."
+                                  : "Derived from the Coffee Shop Sales dataset."}
                             </p>
                           </TooltipContent>
                         </Tooltip>
@@ -1087,7 +938,7 @@ export default function Analytics() {
                       <Skeleton className="h-7 w-24" />
                     ) : (
                       <CardTitle className="text-2xl font-bold">
-                        {item.key === "ordersPending" || item.key === "lowStockItems" ? formatNumber(value) : formatCurrency(value)}
+                        {item.key === "lowStockItems" ? formatNumber(value) : formatCurrency(value)}
                       </CardTitle>
                     )}
                   </CardHeader>
@@ -1100,6 +951,70 @@ export default function Analytics() {
                 </Card>
               );
             })}
+
+            <Card className="relative overflow-hidden border-border/60">
+              <CardHeader className="space-y-1 pb-4">
+                <div className="flex items-center justify-between">
+                  <CardDescription className="flex items-center gap-2 text-xs uppercase tracking-wide">
+                    Waste / overstock
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full border border-muted-foreground/60 text-[10px] font-semibold lowercase text-muted-foreground/80">
+                          i
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p>Value of excess ordering above AI demand recommendations.</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </CardDescription>
+                  <Package className="h-4 w-4 text-muted-foreground" />
+                </div>
+                {loadingState ? (
+                  <Skeleton className="h-7 w-24" />
+                ) : (
+                  <CardTitle className="text-2xl font-bold">{formatCurrency(wasteSummary.over_ordered_value)}</CardTitle>
+                )}
+              </CardHeader>
+              <CardContent className="flex items-center justify-between pt-0">
+                <Badge variant="secondary" className="px-2 py-1">
+                  {getStatusIndicator(wasteSummary.over_ordered_value > 0 ? 60 : 85)} Monitor
+                </Badge>
+                <ArrowUpRight className="h-4 w-4 text-muted-foreground" />
+              </CardContent>
+            </Card>
+
+            <Card className="relative overflow-hidden border-border/60">
+              <CardHeader className="space-y-1 pb-4">
+                <div className="flex items-center justify-between">
+                  <CardDescription className="flex items-center gap-2 text-xs uppercase tracking-wide">
+                    Waste footprint
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full border border-muted-foreground/60 text-[10px] font-semibold lowercase text-muted-foreground/80">
+                          i
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p>Total waste impact spanning ordering, ingredient loss, storage, supplier quality, and staffing.</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </CardDescription>
+                  <Trash2 className="h-4 w-4 text-muted-foreground" />
+                </div>
+                {loadingState ? (
+                  <Skeleton className="h-7 w-24" />
+                ) : (
+                  <CardTitle className="text-2xl font-bold">{formatCurrency(wasteSummary.total_waste_value)}</CardTitle>
+                )}
+              </CardHeader>
+              <CardContent className="flex items-center justify-between pt-0">
+                <Badge variant="secondary" className="px-2 py-1">
+                  {getStatusIndicator(wasteSummary.total_waste_value > 0 ? 55 : 85)} Review
+                </Badge>
+                <ArrowUpRight className="h-4 w-4 text-muted-foreground" />
+              </CardContent>
+            </Card>
           </div>
         </div>
 
@@ -1222,102 +1137,14 @@ export default function Analytics() {
                   )}
             </CardContent>
           </Card>
-
-          <Card>
-            <CardHeader>
-                  <CardTitle>Inventory value by category</CardTitle>
-                  <CardDescription>Estimate holding value for categories.</CardDescription>
-            </CardHeader>
-                <CardContent className="h-[300px]">
-                  {loadingState ? (
-                    <Skeleton className="h-full w-full rounded-lg" />
-                  ) : (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          dataKey="value"
-                          data={inventoryValueByCategory}
-                          innerRadius={60}
-                          outerRadius={100}
-                          paddingAngle={6}
-                          label={({ cx, cy, midAngle, outerRadius, index }) => {
-                            const RADIAN = Math.PI / 180;
-                            const radius = outerRadius + 18;
-                            const x = cx + radius * Math.cos(-midAngle * RADIAN);
-                            const y = cy + radius * Math.sin(-midAngle * RADIAN);
-                            const entry = inventoryValueByCategory[index];
-                            return (
-                              <text
-                                x={x}
-                                y={y}
-                                fill="hsl(var(--foreground))"
-                                textAnchor={x > cx ? "start" : "end"}
-                                dominantBaseline="middle"
-                                className="text-xs font-medium"
-                              >
-                                {entry?.category}
-                              </text>
-                            );
-                          }}
-                          labelLine={false}
-                          onClick={(data) => {
-                            if (data && "name" in data.payload) {
-                              const category = data.payload.name as string;
-                              const items = productStats
-                                .filter((stat) => stat.category === category)
-                                .map((stat) => ({
-                                  label: stat.detail,
-                                  value: stat.avgPrice * (stat.totalQty + 25),
-                                  trend: Math.random() * 8,
-                                }))
-                                .slice(0, 8);
-                              handleDrilldown({
-                                type: "inventory",
-                                title: `Inventory allocation · ${category}`,
-                                items,
-                              });
-                            }
-                          }}
-                        >
-                          {inventoryValueByCategory.map((entry, index) => (
-                            <Cell
-                              key={entry.category}
-                              fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
-                            />
-                          ))}
-                        </Pie>
-                        <RechartTooltip
-                          formatter={(value: number, _name: string, props) => {
-                            const payload = props?.payload as (typeof inventoryValueByCategory)[number] | undefined;
-                            const category = payload?.category ?? props?.payload?.name ?? "Category";
-                            const share = inventoryValueTotal
-                              ? Math.round((Number(value) / inventoryValueTotal) * 100)
-                              : 0;
-                            const avgQty = payload?.avgQty ?? 0;
-                            return [
-                              `${formatCurrency(Number(value))}`,
-                              `${category} • ${share}% share · Avg daily qty ${formatNumber(Math.round(avgQty))}`,
-                            ];
-                          }}
-                          contentStyle={{
-                            backgroundColor: "hsl(var(--card))",
-                            border: "1px solid hsl(var(--border))",
-                            borderRadius: "var(--radius)",
-                          }}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                </CardContent>
-              </Card>
             </div>
 
             <div className="space-y-6">
               <Card className="overflow-hidden">
-                <CardHeader>
+            <CardHeader>
                   <CardTitle>Revenue by Category</CardTitle>
                   <CardDescription>Compare category performance across stores.</CardDescription>
-                </CardHeader>
+            </CardHeader>
                 <CardContent className="h-[320px]">
                   {loadingState ? (
                     <Skeleton className="h-full w-full rounded-lg" />
@@ -1363,121 +1190,8 @@ export default function Analytics() {
                   )}
             </CardContent>
           </Card>
-
-        <Card>
-          <CardHeader>
-                  <CardTitle>Profit margin vs. turnover</CardTitle>
-                  <CardDescription>Highlight efficient menu items.</CardDescription>
-          </CardHeader>
-                <CardContent className="h-[300px]">
-                  {loadingState ? (
-                    <Skeleton className="h-full w-full rounded-lg" />
-                  ) : (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ScatterChart
-                        margin={{ top: 20, right: 20, bottom: 20, left: 0 }}
-                        onClick={(data) => {
-                          if (data && "activePayload" in data) {
-                            const payload = data.activePayload?.[0]?.payload as (typeof scatterData)[number];
-                            if (payload) {
-                              handleDrilldown({
-                                type: "product",
-                                title: `Turnover detail · ${payload.name}`,
-                                items: [
-                                  { label: "Margin", value: payload.margin, trend: payload.margin },
-                                  { label: "Turnover", value: payload.turnover, trend: payload.turnover },
-                                  { label: "Revenue", value: payload.revenue, trend: payload.revenue },
-                                ],
-                              });
-                            }
-                          }
-                        }}
-                      >
-                        <CartesianGrid stroke="hsl(var(--border))" />
-                        <XAxis type="number" dataKey="turnover" name="Turnover" stroke="hsl(var(--muted-foreground))" />
-                        <YAxis type="number" dataKey="margin" name="Margin" stroke="hsl(var(--muted-foreground))" />
-                        <RechartTooltip
-                          cursor={{ strokeDasharray: "3 3" }}
-                          contentStyle={{
-                            backgroundColor: "hsl(var(--card))",
-                            border: "1px solid hsl(var(--border))",
-                            borderRadius: "var(--radius)",
-                          }}
-                          formatter={(value: number, name) =>
-                            name === "margin" ? [`${value.toFixed(2)}%`, "Margin"] : [formatNumber(value), name]
-                          }
-                        />
-                        <Scatter data={scatterData} fill="hsl(var(--primary))" />
-                      </ScatterChart>
-                    </ResponsiveContainer>
-                  )}
-                </CardContent>
-              </Card>
                   </div>
                   </div>
-
-          <Card className="print-hidden xl:col-span-2">
-            <CardHeader>
-              <CardTitle>Sales activity heat map</CardTitle>
-              <CardDescription>Visualize demand intensity by day and hour.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {loadingState ? (
-                <Skeleton className="h-[260px] w-full rounded-lg" />
-              ) : (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-7 gap-2 text-xs text-muted-foreground/80">
-                    {DAY_SEGMENTS.map((day) => (
-                      <span key={day} className="text-center font-medium">
-                        {day}
-                      </span>
-                    ))}
-                </div>
-                  <div className="grid grid-cols-7 gap-2">
-                    {inventoryHeatmap.map((row) => (
-                      <div key={row.day} className="space-y-1">
-                        {row.hours.map((cell) => (
-                          <Tooltip key={cell.hour}>
-                            <TooltipTrigger asChild>
-                              <div
-                                className="h-12 rounded-md transition-all"
-                                data-heatmap-cell
-                                style={{
-                                  background: `rgba(37, 99, 235, ${Math.max(cell.intensity, 0.08)})`,
-                                  border: "1px solid rgba(37, 99, 235, 0.18)",
-                                }}
-                                onClick={() =>
-                                  handleDrilldown({
-                                    type: "time",
-                                    title: `Hourly detail · ${row.day} @ ${cell.hour}`,
-                                    items: [
-                                      { label: "Orders", value: Math.round(cell.intensity * 85), trend: Math.random() * 10 },
-                                      { label: "Revenue", value: Math.round(cell.intensity * 900), trend: Math.random() * 12 },
-                                    ],
-                                  })
-                                }
-                              />
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <p className="font-medium">{row.day}</p>
-                              <p>
-                                {cell.hour} · {formatNumber(Math.round(cell.intensity * 85))} orders
-                              </p>
-                            </TooltipContent>
-                          </Tooltip>
-              ))}
-            </div>
-                    ))}
-                  </div>
-                  <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
-                    <span>Low</span>
-                    <div className="h-2 w-32 rounded-full bg-gradient-to-r from-blue-100 via-blue-400 to-blue-700" />
-                    <span>High</span>
-                  </div>
-                </div>
-              )}
-          </CardContent>
-        </Card>
         </div>
 
         <div className="ai-section print-hidden grid gap-6 lg:grid-cols-2">
@@ -1518,11 +1232,11 @@ export default function Analytics() {
                     </button>
                   );
                 })}
-              </div>
+            </div>
 
               <Separator />
-            </CardContent>
-          </Card>
+          </CardContent>
+        </Card>
         </div>
 
         <Dialog open={Boolean(drilldown)} onOpenChange={(open) => !open && setDrilldown(null)}>

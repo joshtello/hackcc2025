@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordModal } from "@/components/ui/PasswordModal";
 import { useToast } from "@/components/ui/use-toast";
+import { useNotifications } from "@/hooks/useNotifications";
+import { NotificationsButton } from "@/components/NotificationsButton";
 
 type PendingAction = "save" | "update" | null;
 
@@ -14,6 +16,8 @@ export default function Settings() {
   const { toast } = useToast();
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  const { alerts, isLoading: notificationsLoading } = useNotifications();
+  const notificationsFooter = <NotificationsButton loading={notificationsLoading} items={alerts} />;
 
   const handleActionRequest = useCallback((action: NonNullable<PendingAction>) => {
     setPendingAction(action);
@@ -46,7 +50,7 @@ export default function Settings() {
   }, []);
 
   return (
-    <DashboardLayout>
+    <DashboardLayout sidebarFooter={notificationsFooter}>
       <div className="p-8 space-y-8">
         <div>
           <h1 className="text-3xl font-bold text-foreground">Settings</h1>

@@ -19,6 +19,8 @@ import {
 import { useMenuItemWithSales } from "@/hooks/useMenuItems";
 import { RecipeDialog } from "@/components/RecipeDialog";
 import { AddMenuItemDialog } from "@/components/AddMenuItemDialog";
+import { useNotifications } from "@/hooks/useNotifications";
+import { NotificationsButton } from "@/components/NotificationsButton";
 
 export default function Menu() {
   const { data: menuItems, isLoading } = useMenuItemWithSales();
@@ -29,10 +31,12 @@ export default function Menu() {
   const [isEditing, setIsEditing] = useState(false);
   const [editedValues, setEditedValues] = useState<Record<string, { name: string; price: string }>>({});
   const [isSavingEdits, setIsSavingEdits] = useState(false);
+  const { alerts, isLoading: notificationsLoading } = useNotifications();
+  const notificationsFooter = <NotificationsButton loading={notificationsLoading} items={alerts} />;
 
   if (isLoading) {
     return (
-      <DashboardLayout>
+      <DashboardLayout sidebarFooter={notificationsFooter}>
         <div className="flex items-center justify-center min-h-screen">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
@@ -185,7 +189,7 @@ export default function Menu() {
   };
 
   return (
-    <DashboardLayout>
+    <DashboardLayout sidebarFooter={notificationsFooter}>
       <div className="p-8 space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

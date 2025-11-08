@@ -4,12 +4,16 @@ import { AlertCircle, TrendingUp, TrendingDown, Package, Loader2 } from "lucide-
 import { Badge } from "@/components/ui/badge";
 import { useLowStockIngredients, useIngredients } from "@/hooks/useIngredients";
 import { useMenuItems, useMenuItemWithSales } from "@/hooks/useMenuItems";
+import { useNotifications } from "@/hooks/useNotifications";
+import { NotificationsButton } from "@/components/NotificationsButton";
 
 export default function Dashboard() {
   const { data: lowStockItems, isLoading: loadingLowStock } = useLowStockIngredients();
   const { data: ingredients, isLoading: loadingIngredients } = useIngredients();
   const { data: menuItems, isLoading: loadingMenu } = useMenuItems();
   const { data: menuWithSales, isLoading: loadingSales } = useMenuItemWithSales();
+  const { alerts, isLoading: notificationsLoading } = useNotifications();
+  const notificationsFooter = <NotificationsButton loading={notificationsLoading} items={alerts} />;
 
   const inventoryValue = Math.max(
     (ingredients ?? []).reduce((sum, item) => {
@@ -57,7 +61,7 @@ export default function Dashboard() {
 
   if (loadingLowStock || loadingMenu || loadingSales) {
     return (
-      <DashboardLayout>
+      <DashboardLayout sidebarFooter={notificationsFooter}>
         <div className="flex items-center justify-center min-h-screen">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
@@ -66,7 +70,7 @@ export default function Dashboard() {
   }
 
   return (
-    <DashboardLayout>
+    <DashboardLayout sidebarFooter={notificationsFooter}>
       <div className="p-8 space-y-8">
         <div>
           <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
