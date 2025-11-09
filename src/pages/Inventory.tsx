@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Plus, Sparkles, AlertTriangle, Loader2, ClipboardEdit } from "lucide-react";
+import { Plus, AlertTriangle, Loader2, ClipboardEdit } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -23,6 +29,7 @@ export default function Inventory() {
   const [isAddIngredientOpen, setIsAddIngredientOpen] = useState(false);
   const [isManualDialogOpen, setIsManualDialogOpen] = useState(false);
   const [manualInventory, setManualInventory] = useState<any[]>([]);
+  const [dialogItems, setDialogItems] = useState<any[]>([]);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -31,7 +38,7 @@ export default function Inventory() {
         inventoryItems.map((item) => ({
           ...item,
           current_quantity: Math.max(Number(item.current_quantity) || 0, 0),
-        })),
+        }))
       );
     }
   }, [inventoryItems]);
@@ -55,14 +62,10 @@ export default function Inventory() {
     return "ok";
   };
 
-  const aiRecommendations =
-    lowStockItems
-      ?.slice(0, 3)
-      .map((item) => ({
-        ingredient: item.name,
-        reason: `Low stock - currently at ${Number(item.current_quantity).toFixed(0)} ${item.unit}`,
-        recommended: `${Math.ceil(item.threshold_quantity * 1.5)} ${item.unit}`,
-      })) || [];
+  const getRecommendedThreshold = (item: any) => {
+    const raw = Math.max(Number(item.threshold_quantity) || 0, 0);
+    return Math.ceil(raw * 1.5);
+  };
 
   const manualDialogItems = useMemo(
     () =>
@@ -73,28 +76,34 @@ export default function Inventory() {
         aiQuantity: Number(item.current_quantity ?? 0),
         currentQuantity: Number(item.current_quantity ?? 0),
       })),
-    [manualInventory],
+    [manualInventory]
   );
 
-  const handleManualSave = async (
-    updatedItems: Array<{
+  const handleManualSave = async (payload: {
+    updates: Array<{
       id: string;
       name: string;
       unit: string;
       aiQuantity: number;
       currentQuantity: number;
-    }>,
-  ) => {
-    setManualInventory((prev) =>
-      prev.map((item) => {
-        const updated = updatedItems.find((entry) => entry.id === item.id);
-        if (!updated) return item;
-        return {
-          ...item,
-          current_quantity: updated.currentQuantity,
-        };
-      }),
-    );
+    }>;
+    deletes?: string[];
+  }) => {
+    const { updates, deletes } = payload;
+
+    // Apply updates and deletions optimistically
+    setManualInventory((prev) => {
+      let next = prev.map((item) => {
+        const updated = updates.find((u) => u.id === item.id);
+        if (updated)
+          return { ...item, current_quantity: updated.currentQuantity };
+        return item;
+      });
+      if (deletes && deletes.length > 0) {
+        next = next.filter((item) => !deletes.includes(item.id));
+      }
+      return next;
+    });
 
     try {
       await fetch("/api/inventory/update", {
@@ -103,10 +112,11 @@ export default function Inventory() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          updates: updatedItems.map((item) => ({
+          updates: updates.map((item) => ({
             id: item.id,
             current_quantity: item.currentQuantity,
           })),
+          deletes: deletes || [],
         }),
       }).catch(() => {
         // Endpoint is optional; swallow network errors for now.
@@ -119,8 +129,17 @@ export default function Inventory() {
     }
   };
 
-  const handleTeachAI = (corrections: Array<{ id: string; originalQuantity: number; correctedQuantity: number }>) => {
-    console.debug("Inventory corrections available for AI learning:", corrections);
+  const handleTeachAI = (
+    corrections: Array<{
+      id: string;
+      originalQuantity: number;
+      correctedQuantity: number;
+    }>
+  ) => {
+    console.debug(
+      "Inventory corrections available for AI learning:",
+      corrections
+    );
   };
 
   return (
@@ -129,59 +148,43 @@ export default function Inventory() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold text-foreground">Inventory</h1>
-            <p className="text-muted-foreground mt-1">Track and manage your ingredient stock levels</p>
+            <p className="text-muted-foreground mt-1">
+              Track and manage your ingredient stock levels
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               className="gap-2"
-              onClick={() => setIsManualDialogOpen(true)}
+              onClick={() => {
+                // Open manual dialog with all items
+                setDialogItems(manualDialogItems);
+                setIsManualDialogOpen(true);
+              }}
               disabled={!manualInventory || manualInventory.length === 0}
             >
               <ClipboardEdit className="h-4 w-4" />
               Manual Inventory Update
             </Button>
-            <Button className="gap-2" onClick={() => setIsAddIngredientOpen(true)}>
+            <Button
+              className="gap-2"
+              onClick={() => setIsAddIngredientOpen(true)}
+            >
               <Plus className="h-4 w-4" />
               Add Ingredient
             </Button>
           </div>
         </div>
 
-        {/* AI Recommendations */}
-        <Card className="border-primary/50 bg-primary/5">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-primary" />
-              AI Reorder Recommendations
-            </CardTitle>
-            <CardDescription>Smart suggestions for trending dishes</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {aiRecommendations.map((rec) => (
-                <div key={rec.ingredient} className="flex items-start justify-between p-4 bg-background rounded-lg border border-primary/20">
-                  <div className="flex-1">
-                    <p className="font-medium text-foreground">{rec.ingredient}</p>
-                    <p className="text-sm text-muted-foreground mt-1">{rec.reason}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-medium text-primary">{rec.recommended}</p>
-                    <Button variant="outline" size="sm" className="mt-2">
-                      Add to Order
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+        {/* AI recommendations removed */}
 
         {/* Inventory Table */}
         <Card>
           <CardHeader>
             <CardTitle>Current Inventory</CardTitle>
-            <CardDescription>All ingredients with stock levels and costs</CardDescription>
+            <CardDescription>
+              All ingredients with stock levels and costs
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <Table>
@@ -190,7 +193,7 @@ export default function Inventory() {
                   <TableHead>Ingredient</TableHead>
                   <TableHead>Quantity</TableHead>
                   <TableHead>Cost</TableHead>
-                  <TableHead>Threshold</TableHead>
+                  <TableHead>AI Recommended</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -202,11 +205,17 @@ export default function Inventory() {
                     <TableRow key={item.id}>
                       <TableCell className="font-medium">{item.name}</TableCell>
                       <TableCell>
-                        {Math.max(Number(item.current_quantity) || 0, 0).toFixed(0)} {item.unit}
+                        {Math.max(
+                          Number(item.current_quantity) || 0,
+                          0
+                        ).toFixed(0)}{" "}
+                        {item.unit}
                       </TableCell>
-                      <TableCell>${Number(item.cost_per_unit).toFixed(2)}</TableCell>
+                      <TableCell>
+                        ${Number(item.cost_per_unit).toFixed(2)}
+                      </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {Math.max(Number(item.threshold_quantity) || 0, 0).toFixed(0)} {item.unit}
+                        {getRecommendedThreshold(item).toFixed(0)} {item.unit}
                       </TableCell>
                       <TableCell>
                         {status === "critical" && (
@@ -226,7 +235,51 @@ export default function Inventory() {
                         )}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button variant="ghost" size="sm">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={async () => {
+                            // Quick restock: set current quantity to AI-recommended threshold (1.5x)
+                            const recommended = getRecommendedThreshold(item);
+                            const newQuantity =
+                              recommended > 0
+                                ? recommended
+                                : Math.max(
+                                    Number(item.current_quantity || 0),
+                                    0
+                                  );
+
+                            // Optimistically update UI
+                            setManualInventory((prev) =>
+                              prev.map((it) =>
+                                it.id === item.id
+                                  ? { ...it, current_quantity: newQuantity }
+                                  : it
+                              )
+                            );
+
+                            // Persist change to optional API (swallow errors)
+                            try {
+                              await fetch("/api/inventory/update", {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  updates: [
+                                    {
+                                      id: item.id,
+                                      current_quantity: newQuantity,
+                                    },
+                                  ],
+                                }),
+                              }).catch(() => {});
+                            } finally {
+                              toast({
+                                title: "Restocked",
+                                description: `${item.name} set to ${newQuantity} ${item.unit}`,
+                              });
+                            }
+                          }}
+                        >
                           Restock
                         </Button>
                       </TableCell>
@@ -245,7 +298,7 @@ export default function Inventory() {
       <ManualInventoryDialog
         open={isManualDialogOpen}
         onOpenChange={setIsManualDialogOpen}
-        items={manualDialogItems}
+        items={dialogItems}
         onSave={handleManualSave}
         onTeachAI={handleTeachAI}
       />

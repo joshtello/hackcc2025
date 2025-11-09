@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Trash2 } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -31,13 +32,23 @@ type ManualInventoryDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   items: ManualInventoryRow[];
-  onSave: (updatedItems: ManualInventoryRow[]) => Promise<void> | void;
+  onSave: (payload: {
+    updates: ManualInventoryRow[];
+    deletes?: string[];
+  }) => Promise<void> | void;
   onTeachAI?: (
-    corrections: Array<{ id: string; originalQuantity: number; correctedQuantity: number }>
+    corrections: Array<{
+      id: string;
+      originalQuantity: number;
+      correctedQuantity: number;
+    }>
   ) => void;
 };
 
-type DraftRow = ManualInventoryRow & { draftQuantity: string };
+type DraftRow = ManualInventoryRow & {
+  draftQuantity: string;
+  deleted?: boolean;
+};
 
 export function ManualInventoryDialog({
   open,
@@ -74,8 +85,8 @@ export function ManualInventoryDialog({
               ...row,
               draftQuantity: value,
             }
-          : row,
-      ),
+          : row
+      )
     );
   };
 
@@ -85,24 +96,39 @@ export function ManualInventoryDialog({
   };
 
   const handleSave = async () => {
-    const parsed = draftRows.map((row) => ({
+    const parsedAll = draftRows.map((row) => ({
       ...row,
       currentQuantity: Number(row.draftQuantity),
     }));
 
-    const invalidRow = parsed.find((row) => Number.isNaN(row.currentQuantity) || row.currentQuantity < 0);
+    const invalidRow = parsedAll.find(
+      (row) => Number.isNaN(row.currentQuantity) || row.currentQuantity < 0
+    );
 
     if (invalidRow) {
-      setErrorMessage("Please enter valid non-negative numbers for all quantities.");
+      setErrorMessage(
+        "Please enter valid non-negative numbers for all quantities."
+      );
       return;
     }
 
+    const deletes = draftRows.filter((r) => r.deleted).map((r) => r.id);
+    const updates = parsedAll
+      .filter((r) => !r.deleted)
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        unit: r.unit,
+        aiQuantity: r.aiQuantity,
+        currentQuantity: r.currentQuantity,
+      }));
+
     setIsSaving(true);
     try {
-      await onSave(parsed);
+      await onSave({ updates, deletes });
       setErrorMessage(null);
       if (onTeachAI) {
-        const corrections = parsed.map((row) => ({
+        const corrections = updates.map((row) => ({
           id: row.id,
           originalQuantity: row.aiQuantity,
           correctedQuantity: row.currentQuantity,
@@ -115,14 +141,20 @@ export function ManualInventoryDialog({
     }
   };
 
+  const toggleDelete = (id: string) => {
+    setDraftRows((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, deleted: !r.deleted } : r))
+    );
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[95vw] sm:max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Manual Inventory Update</DialogTitle>
           <DialogDescription>
-            Review the AI estimated stock levels and enter the corrected quantities. Your updates help
-            keep inventory accurate.
+            Review the AI estimated stock levels and enter the corrected
+            quantities. Your updates help keep inventory accurate.
           </DialogDescription>
         </DialogHeader>
 
@@ -133,14 +165,28 @@ export function ManualInventoryDialog({
                 <TableRow>
                   <TableHead>Ingredient</TableHead>
                   <TableHead className="text-center">AI Estimate</TableHead>
-                  <TableHead className="text-center">Corrected Quantity</TableHead>
+                  <TableHead className="text-center">
+                    Corrected Quantity
+                  </TableHead>
                   <TableHead className="text-center">Unit</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {draftRows.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="font-medium">{row.name}</TableCell>
+                  <TableRow
+                    key={row.id}
+                    className={row.deleted ? "opacity-50 line-through" : ""}
+                  >
+                    <TableCell className="font-medium flex items-center gap-2">
+                      <span>{row.name}</span>
+                      <Button
+                        variant={row.deleted ? "secondary" : "ghost"}
+                        size="sm"
+                        onClick={() => toggleDelete(row.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
                     <TableCell className="text-center text-muted-foreground">
                       {Number(row.aiQuantity).toFixed(2)}
                     </TableCell>
@@ -150,7 +196,10 @@ export function ManualInventoryDialog({
                         min="0"
                         step="0.01"
                         value={row.draftQuantity}
-                        onChange={(event) => handleQuantityChange(row.id, event.target.value)}
+                        onChange={(event) =>
+                          handleQuantityChange(row.id, event.target.value)
+                        }
+                        disabled={row.deleted}
                       />
                     </TableCell>
                     <TableCell className="text-center">{row.unit}</TableCell>
@@ -158,7 +207,10 @@ export function ManualInventoryDialog({
                 ))}
                 {draftRows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center text-muted-foreground">
+                    <TableCell
+                      colSpan={4}
+                      className="text-center text-muted-foreground"
+                    >
                       No inventory items available.
                     </TableCell>
                   </TableRow>
@@ -167,7 +219,9 @@ export function ManualInventoryDialog({
             </Table>
           </div>
         </div>
-        {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+        {errorMessage ? (
+          <p className="text-sm text-destructive">{errorMessage}</p>
+        ) : null}
 
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={handleCancel} disabled={isSaving}>
@@ -181,4 +235,3 @@ export function ManualInventoryDialog({
     </Dialog>
   );
 }
-
