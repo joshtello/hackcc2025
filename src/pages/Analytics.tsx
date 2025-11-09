@@ -296,43 +296,59 @@ export default function Analytics() {
   const weeklyRevenue = totalRevenue;
 
   const weeklySalesData = useMemo(() => {
-    if (!latestDate) return [];
-    const start = new Date(latestDate);
-    start.setDate(start.getDate() - 6);
+    if (!filteredRecords.length) return [];
+
+    const sorted = [...filteredRecords].sort((a, b) => a.date.getTime() - b.date.getTime());
+    const latestFilteredDate = sorted[sorted.length - 1]?.date;
+    if (!latestFilteredDate) return [];
+
+    const daysToShow = Math.min(Math.max(dateRange, 1), 30);
+    const start = new Date(latestFilteredDate);
+    start.setDate(start.getDate() - (daysToShow - 1));
     start.setHours(0, 0, 0, 0);
 
     const revenueMap = new Map<string, { revenue: number; qty: number }>();
-    salesRecords.forEach((record) => {
-      if (record.date >= start && record.date <= latestDate) {
+    sorted.forEach((record) => {
+      if (record.date >= start && record.date <= latestFilteredDate) {
         const key = record.dateKey;
-        if (!revenueMap.has(key)) {
-          revenueMap.set(key, { revenue: 0, qty: 0 });
-        }
-        const entry = revenueMap.get(key)!;
-        entry.revenue += record.revenue;
-        entry.qty += record.qty;
+        const current = revenueMap.get(key) ?? { revenue: 0, qty: 0 };
+        current.revenue += record.revenue;
+        current.qty += record.qty;
+        revenueMap.set(key, current);
       }
     });
 
-    const initialInventory = totalInventoryValue || 50000;
-    let runningInventory = initialInventory;
+    const totalQty = sorted.reduce((sum, record) => sum + record.qty, 0);
+    const avgUnitCost = totalQty > 0
+      ? (totalInventoryValue > 0 ? totalInventoryValue / totalQty : totalRevenue / totalQty)
+      : 0;
+
+    const baselineInventory = Math.max(totalInventoryValue, totalRevenue * 0.6, 10000);
+    const dailyRestock = baselineInventory * 0.05;
+    let runningInventory = baselineInventory;
 
     const points: Array<{ day: string; dateKey: string; sales: number; inventory: number }> = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < daysToShow; i++) {
       const day = new Date(start);
       day.setDate(start.getDate() + i);
       const key = day.toISOString().split("T")[0];
-      const revenue = revenueMap.get(key)?.revenue || 0;
-      runningInventory = Math.max(runningInventory - revenue * 0.6, 0);
+      const metrics = revenueMap.get(key);
+      const dayRevenue = metrics?.revenue ?? 0;
+      const dayQty = metrics?.qty ?? 0;
+      const consumptionValue = Math.max(dayQty * avgUnitCost, dayRevenue * 0.2);
+
+      runningInventory = Math.max(runningInventory - consumptionValue + dailyRestock, baselineInventory * 0.15);
+
       points.push({
         day: day.toLocaleDateString("en-US", { weekday: "short" }),
         dateKey: key,
-        sales: Math.round(revenue),
+        sales: Math.round(dayRevenue),
         inventory: Math.round(runningInventory),
       });
     }
+
     return points;
-  }, [salesRecords, latestDate, totalInventoryValue]);
+  }, [filteredRecords, totalInventoryValue, totalRevenue, dateRange]);
 
   const revenueByCategory = useMemo(() => {
     const map = new Map<string, number>();
@@ -680,9 +696,34 @@ export default function Analytics() {
         label: "Waste footprint",
         value: `${formatCurrency(wasteSummary.total_waste_value)} total`,
         icon: Trash2,
-        route: "/analytics",
         description: "Aggregated waste value across ordering, ingredient shrink, storage, supplier quality, and staffing.",
-        details: wasteInsightDetails,
+        details: [
+          ...wasteInsightDetails,
+          {
+            label: "Over-ordering guidance",
+            value: wasteSummary.details.overOrdering.over_ordered_value,
+            description: "Reduce recurring order quantities for flagged SKUs by the recommended amounts to align supply with demand.",
+            valueType: "currency",
+          },
+          {
+            label: "Ingredient efficiency",
+            value: wasteSummary.ingredient_waste_value,
+            description: "Audit recipe portions for highlighted categories and adjust prep to lift utilization rates.",
+            valueType: "currency",
+          },
+          {
+            label: "Storage improvements",
+            value: wasteSummary.storage_loss_value,
+            description: "Address the leading incident cause via targeted training and equipment checks to curb spoilage.",
+            valueType: "currency",
+          },
+          {
+            label: "Supplier optimization",
+            value: Number(wasteSummary.supplier_waste_score.toFixed(1)),
+            description: "Shift volume toward suppliers scoring above 80 and renegotiate terms with low performers.",
+            valueType: "number",
+          },
+        ],
       },
       {
         label: "Average margin",
@@ -1019,7 +1060,7 @@ export default function Analytics() {
         </div>
 
         <div className="print-page-two space-y-6">
-          <Card className="filters-card print-hidden border-border/60">
+           <Card className="filters-card print-hidden border-border/60">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Filters</CardTitle>
               <CardDescription className="text-xs">
@@ -1077,75 +1118,13 @@ export default function Analytics() {
             </CardContent>
           </Card>
 
-          <div className="print-page-two-content grid gap-6 xl:grid-cols-2">
-            <div className="space-y-6">
-              <Card className="overflow-hidden">
-            <CardHeader>
-              <CardTitle>Weekly Sales vs Inventory</CardTitle>
-                  <CardDescription>Track revenue alongside simulated inventory drawdown.</CardDescription>
-            </CardHeader>
-                <CardContent className="h-[320px]">
-                  {loadingState ? (
-                    <Skeleton className="h-full w-full rounded-lg" />
-                  ) : (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart
-                        data={weeklySalesData}
-                        onClick={(data) => {
-                          if (data && "activePayload" in data) {
-                            const payload = data.activePayload?.[0]?.payload as (typeof weeklySalesData)[number];
-                            if (payload) {
-                              handleDrilldown({
-                                type: "time",
-                                title: `Daily breakdown · ${payload.day}`,
-                                items: [
-                                  { label: "Sales", value: payload.sales, trend: Math.random() * 10 },
-                                  { label: "Inventory", value: payload.inventory, trend: -Math.random() * 6 },
-                                ],
-                              });
-                            }
-                          }
-                        }}
-                      >
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="day" stroke="hsl(var(--muted-foreground))" />
-                        <YAxis yAxisId="left" stroke="hsl(var(--muted-foreground))" />
-                        <YAxis yAxisId="right" orientation="right" stroke="hsl(var(--muted-foreground))" />
-                        <RechartTooltip
-                    contentStyle={{ 
-                      backgroundColor: "hsl(var(--card))", 
-                      border: "1px solid hsl(var(--border))",
-                            borderRadius: "var(--radius)",
-                    }} 
-                  />
-                        <Line
-                          yAxisId="left"
-                          type="monotone"
-                          dataKey="sales"
-                          stroke="hsl(var(--primary))"
-                          strokeWidth={2}
-                        />
-                        <Line
-                          yAxisId="right"
-                          type="monotone"
-                          dataKey="inventory"
-                          stroke="hsl(var(--secondary-foreground))"
-                          strokeWidth={2}
-                        />
-                </LineChart>
-              </ResponsiveContainer>
-                  )}
-            </CardContent>
-          </Card>
-            </div>
-
-            <div className="space-y-6">
-              <Card className="overflow-hidden">
+          <div className="print-page-two-content grid gap-6 xl:grid-cols-1">
+            <Card className="overflow-hidden">
             <CardHeader>
                   <CardTitle>Revenue by Category</CardTitle>
                   <CardDescription>Compare category performance across stores.</CardDescription>
             </CardHeader>
-                <CardContent className="h-[320px]">
+            <CardContent className="h-[420px]">
                   {loadingState ? (
                     <Skeleton className="h-full w-full rounded-lg" />
                   ) : (
@@ -1190,13 +1169,12 @@ export default function Analytics() {
                   )}
             </CardContent>
           </Card>
-                  </div>
-                  </div>
         </div>
+      </div>
 
         <div className="ai-section print-hidden grid gap-6 lg:grid-cols-2">
           <Card className="ai-card lg:col-span-2">
-            <CardHeader>
+          <CardHeader>
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <CardTitle>AI inventory intelligence</CardTitle>
@@ -1207,34 +1185,43 @@ export default function Analytics() {
                   AI
                 </Badge>
               </div>
-            </CardHeader>
+          </CardHeader>
             <CardContent className="space-y-6 pt-0">
-              <div className="grid gap-4 md:grid-cols-2">
-                {aiInsights.map((insight) => {
+              {aiInsights
+                .filter((insight) => insight.label === "AI narrative")
+                .map((insight) => {
                   const Icon = insight.icon;
                   return (
-                    <button
+                    <div
                       key={insight.label}
-                      type="button"
-                      onClick={() => handleInsightClick(insight)}
-                      className="group flex h-full flex-col justify-start rounded-xl border border-border/60 bg-secondary/30 p-4 text-left transition hover:border-primary/60 hover:bg-secondary/50"
+                      className="flex flex-col gap-4 rounded-xl border border-border/60 bg-secondary/30 p-6 text-left"
                     >
-                      <div className="flex items-start gap-3">
-                        <div className="rounded-lg border border-border bg-background p-2">
-                          <Icon className="h-4 w-4 text-primary" />
-                        </div>
-                        <div className="space-y-1">
-                          <p className="font-medium">{insight.label}</p>
-                          <p className="text-sm text-muted-foreground leading-relaxed">{insight.value}</p>
-                        </div>
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-lg border border-border bg-background p-3">
+                          <Icon className="h-5 w-5 text-primary" />
+                  </div>
+                        <div>
+                          <p className="text-lg font-semibold text-foreground">{insight.label}</p>
+                          <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                            Full-stack AI summary generated for leadership review
+                          </p>
+                  </div>
+                </div>
+                      <p className="text-base leading-relaxed text-muted-foreground">{insight.value}</p>
+                      <div className="flex justify-end">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="gap-2 text-primary"
+                          onClick={() => handleInsightClick(insight)}
+                        >
+                          View details
+                          <ArrowUpRight className="h-4 w-4" aria-hidden />
+                        </Button>
                       </div>
-                      <ArrowUpRight className="mt-3 h-4 w-4 self-end text-muted-foreground group-hover:text-primary" aria-hidden />
-                    </button>
+            </div>
                   );
                 })}
-            </div>
-
-              <Separator />
           </CardContent>
         </Card>
         </div>

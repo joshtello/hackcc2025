@@ -1,6 +1,6 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { AlertCircle, TrendingUp, TrendingDown, Package, Loader2 } from "lucide-react";
+import { AlertCircle, TrendingUp, TrendingDown, Package, Loader2, DollarSign } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useLowStockIngredients, useIngredients } from "@/hooks/useIngredients";
 import { useMenuItems, useMenuItemWithSales } from "@/hooks/useMenuItems";
@@ -24,6 +24,10 @@ export default function Dashboard() {
     0,
   );
 
+  const dailyRevenue = menuWithSales
+    ? menuWithSales.reduce((sum, item) => sum + (item.sales_value_today ?? 0), 0)
+    : 0;
+
   const stats = [
     {
       title: "Low Stock Items",
@@ -31,6 +35,13 @@ export default function Dashboard() {
       change: "Need immediate attention",
       icon: AlertCircle,
       variant: "destructive" as const,
+    },
+    {
+      title: "Daily Revenue",
+      value: loadingSales ? "..." : `$${dailyRevenue.toFixed(0)}`,
+      change: "Today's sales volume",
+      icon: DollarSign,
+      variant: "default" as const,
     },
     {
       title: "Total Menu Items",
@@ -78,7 +89,7 @@ export default function Dashboard() {
         </div>
 
         {/* Stats Grid */}
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-6 md:grid-cols-4 lg:grid-cols-5">
           {stats.map((stat) => (
             <Card key={stat.title}>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
