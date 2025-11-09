@@ -3,7 +3,6 @@
 [![Built with Next.js](https://img.shields.io/badge/Built%20with-Next.js-black?logo=nextdotjs)](https://nextjs.org/)
 [![Hackathon Project 2025](https://img.shields.io/badge/Hackathon-Project%202025-ff69b4)](#)
 
-![Dashboard Preview](./public/preview.png)
 
 ## 1️⃣ Overview
 
@@ -23,9 +22,7 @@ Bevange keeps restaurant and café teams in the know with AI-driven inventory th
 - Next.js 15
 - React + TypeScript
 - Tailwind CSS + shadcn/ui
-- Framer Motion
 - OpenAI API
-- Vercel (deployment)
 
 ## 🚀 Getting Started
 
@@ -49,6 +46,11 @@ Menu + Sales data → **AI Engine** (OpenAI fine-tuned prompts) → Real-time In
 - Supplier integrations for automated purchase orders.
 - Cost prediction models tied to ingredient price trends.
 
+Team:
+Thu Nhan Truong (Samuel)
+Tuan Dien Tran
+Jon Zotara
+Josh Tello
 
 
 ## 📄 License
