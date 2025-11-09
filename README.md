@@ -47,10 +47,10 @@ Menu + Sales data → **AI Engine** (OpenAI fine-tuned prompts) → Real-time In
 - Cost prediction models tied to ingredient price trends.
 
 Team:
-Thu Nhan Truong (Samuel)
-Tuan Dien Tran
-Jon Zotara
-Josh Tello
+-Thu Nhan Truong (Samuel)
+-Tuan Dien Tran
+-Jon Zotara
+-Josh Tello
 
 
 ## 📄 License
