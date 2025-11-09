@@ -46,11 +46,11 @@ Menu + Sales data → **AI Engine** (OpenAI fine-tuned prompts) → Real-time In
 - Supplier integrations for automated purchase orders.
 - Cost prediction models tied to ingredient price trends.
 
-Team:
--Thu Nhan Truong (Samuel)
--Tuan Dien Tran
--Jon Zotara
--Josh Tello
+Team:  
+Thu Nhan Truong (Samuel)  
+Tuan Dien Tran  
+Jon Zotara  
+Josh Tello  
 
 
 ## 📄 License
