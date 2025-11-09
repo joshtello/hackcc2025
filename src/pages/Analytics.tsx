@@ -413,10 +413,37 @@ export default function Analytics() {
   }, [totalRevenue, dateRange]);
 
   const inventoryHealthScore = useMemo(() => {
-    const metrics = [100 - stockoutFrequency, Math.max(0, 100 - wasteRatio), Math.min(100, turnoverRate * 8)];
-    const average = metrics.reduce((sum, value) => sum + value, 0) / metrics.length;
-    return Math.round(Math.min(Math.max(average, 0), 100));
-  }, [stockoutFrequency, wasteRatio, turnoverRate]);
+    if (!ingredients.length) return 100;
+
+    const total = ingredients.length;
+    let healthyCount = 0;
+    let criticalCount = 0;
+    let coverageAccumulator = 0;
+
+    ingredients.forEach((ingredient) => {
+      const current = Math.max(Number(ingredient.current_quantity) || 0, 0);
+      const threshold = Math.max(Number(ingredient.threshold_quantity) || 0, 1);
+      const coverageRatio = threshold > 0 ? current / threshold : 1;
+
+      coverageAccumulator += Math.min(coverageRatio, 1.5);
+
+      if (current >= threshold) {
+        healthyCount += 1;
+      }
+
+      if (current < threshold * 0.5) {
+        criticalCount += 1;
+      }
+    });
+
+    const healthyScore = (healthyCount / total) * 100;
+    const coverageAverage = coverageAccumulator / total;
+    const coverageScore = Math.min(coverageAverage / 1.2, 1) * 100;
+    const criticalPenalty = Math.min((criticalCount / total) * 100, 35);
+
+    const rawScore = healthyScore * 0.55 + coverageScore * 0.4 - criticalPenalty;
+    return Math.round(Math.max(0, Math.min(100, rawScore)));
+  }, [ingredients]);
 
   const wasteSummary = useMemo(
     () =>
@@ -1170,7 +1197,7 @@ export default function Analytics() {
             </CardContent>
           </Card>
         </div>
-      </div>
+        </div>
 
         <div className="ai-section print-hidden grid gap-6 lg:grid-cols-2">
           <Card className="ai-card lg:col-span-2">

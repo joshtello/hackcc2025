@@ -25,6 +25,7 @@ type ManualInventoryRow = {
   name: string;
   unit: string;
   aiQuantity: number;
+  aiDisplay?: string;
   currentQuantity: number;
 };
 
@@ -120,6 +121,7 @@ export function ManualInventoryDialog({
         name: r.name,
         unit: r.unit,
         aiQuantity: r.aiQuantity,
+        aiDisplay: r.aiDisplay,
         currentQuantity: r.currentQuantity,
       }));
 
@@ -136,6 +138,9 @@ export function ManualInventoryDialog({
         onTeachAI(corrections);
       }
       onOpenChange(false);
+    } catch (error) {
+      console.error("Failed to save inventory updates", error);
+      setErrorMessage("We couldn't save your changes. Please try again.");
     } finally {
       setIsSaving(false);
     }
@@ -188,7 +193,7 @@ export function ManualInventoryDialog({
                       </Button>
                     </TableCell>
                     <TableCell className="text-center text-muted-foreground">
-                      {Number(row.aiQuantity).toFixed(2)}
+                      {row.aiDisplay ?? Number(row.aiQuantity).toFixed(2)}
                     </TableCell>
                     <TableCell className="text-center">
                       <Input

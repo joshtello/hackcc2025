@@ -24,6 +24,8 @@ import { ManualInventoryDialog } from "@/components/ManualInventoryDialog";
 import { useToast } from "@/components/ui/use-toast";
 import { useNotifications } from "@/hooks/useNotifications";
 import { NotificationsButton } from "@/components/NotificationsButton";
+import { supabase } from "@/integrations/supabase/client";
+import { useQueryClient } from "@tanstack/react-query";
 
 export default function Inventory() {
   const { data: inventoryItems, isLoading } = useIngredients();
@@ -35,6 +37,7 @@ export default function Inventory() {
   const [manualInventory, setManualInventory] = useState<any[]>([]);
   const [dialogItems, setDialogItems] = useState<any[]>([]);
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (inventoryItems) {
@@ -66,7 +69,10 @@ export default function Inventory() {
     return "ok";
   };
 
-  const getRecommendedThreshold = (item: any) => {
+  const getAiRecommendation = (item: any) => {
+    if (item.ai_recommendation_quantity) {
+      return Number(item.ai_recommendation_quantity);
+    }
     const raw = Math.max(Number(item.threshold_quantity) || 0, 0);
     return Math.ceil(raw * 1.5);
   };
@@ -77,59 +83,75 @@ export default function Inventory() {
         id: item.id,
         name: item.name,
         unit: item.unit,
-        aiQuantity: Number(item.current_quantity ?? 0),
+        aiQuantity: Number(getAiRecommendation(item) ?? 0),
+        aiDisplay: item.ai_recommendation_display,
         currentQuantity: Number(item.current_quantity ?? 0),
       })),
     [manualInventory]
   );
 
-  const handleManualSave = async (payload: {
+  const handleManualSave = async ({
+    updates,
+    deletes = [],
+  }: {
     updates: Array<{
       id: string;
       name: string;
       unit: string;
-      aiQuantity: number;
       currentQuantity: number;
     }>;
     deletes?: string[];
   }) => {
-    const { updates, deletes } = payload;
-
-    // Apply updates and deletions optimistically
-    setManualInventory((prev) => {
-      let next = prev.map((item) => {
-        const updated = updates.find((u) => u.id === item.id);
-        if (updated)
-          return { ...item, current_quantity: updated.currentQuantity };
-        return item;
-      });
-      if (deletes && deletes.length > 0) {
-        next = next.filter((item) => !deletes.includes(item.id));
-      }
-      return next;
-    });
+    setManualInventory((prev) =>
+      prev
+        .filter((item) => !deletes.includes(item.id))
+        .map((item) => {
+          const updated = updates.find((entry) => entry.id === item.id);
+          if (!updated) return item;
+          return {
+            ...item,
+            current_quantity: updated.currentQuantity,
+          };
+        }),
+    );
 
     try {
-      await fetch("/api/inventory/update", {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          updates: updates.map((item) => ({
-            id: item.id,
-            current_quantity: item.currentQuantity,
-          })),
-          deletes: deletes || [],
-        }),
-      }).catch(() => {
-        // Endpoint is optional; swallow network errors for now.
-      });
-    } finally {
+      if (updates.length) {
+        const payload = updates.map((item) => ({
+          id: item.id,
+          name: item.name,
+          current_quantity: item.currentQuantity,
+          threshold_quantity:
+            manualInventory.find((inventoryItem) => inventoryItem.id === item.id)?.threshold_quantity ?? 0,
+          cost_per_unit:
+            manualInventory.find((inventoryItem) => inventoryItem.id === item.id)?.cost_per_unit ?? 0,
+          unit: item.unit,
+        }));
+
+        const { error } = await supabase.from("ingredients").upsert(payload, { onConflict: "id" });
+        if (error) throw error;
+      }
+
+      if (deletes.length) {
+        const { error } = await supabase.from("ingredients").delete().in("id", deletes);
+        if (error) throw error;
+      }
+
+      await queryClient.invalidateQueries({ queryKey: ["ingredients"] });
+      await queryClient.invalidateQueries({ queryKey: ["low-stock-ingredients"] });
+
       toast({
-        title: "Inventory updated successfully",
-        description: "Your manual corrections have been saved.",
+        title: "Inventory updated",
+        description: "Changes have been saved to Supabase.",
       });
+    } catch (error) {
+      console.error("Failed to update inventory", error);
+      toast({
+        title: "Update failed",
+        description: "We couldn’t save your changes. Please try again.",
+        variant: "destructive",
+      });
+      throw error;
     }
   };
 
@@ -219,7 +241,7 @@ export default function Inventory() {
                         ${Number(item.cost_per_unit).toFixed(2)}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {getRecommendedThreshold(item).toFixed(0)} {item.unit}
+                        {item.ai_recommendation_display || `${getAiRecommendation(item).toFixed(0)} ${item.unit}`}
                       </TableCell>
                       <TableCell>
                         {status === "critical" && (
@@ -244,7 +266,7 @@ export default function Inventory() {
                           size="sm"
                           onClick={async () => {
                             // Quick restock: set current quantity to AI-recommended threshold (1.5x)
-                            const recommended = getRecommendedThreshold(item);
+                            const recommended = getAiRecommendation(item);
                             const newQuantity =
                               recommended > 0
                                 ? recommended
@@ -262,24 +284,32 @@ export default function Inventory() {
                               )
                             );
 
-                            // Persist change to optional API (swallow errors)
+                            // Persist change to Supabase
                             try {
-                              await fetch("/api/inventory/update", {
-                                method: "PATCH",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  updates: [
-                                    {
-                                      id: item.id,
-                                      current_quantity: newQuantity,
-                                    },
-                                  ],
-                                }),
-                              }).catch(() => {});
+                              const { error } = await supabase
+                                .from("ingredients")
+                                .upsert(
+                                  {
+                                    id: item.id,
+                                    name: item.name,
+                                    current_quantity: newQuantity,
+                                    threshold_quantity: item.threshold_quantity,
+                                    cost_per_unit: item.cost_per_unit,
+                                    unit: item.unit,
+                                  },
+                                  { onConflict: "id" }
+                                );
+
+                              if (error) throw error;
+
+                              await queryClient.invalidateQueries({ queryKey: ["ingredients"] });
+                              await queryClient.invalidateQueries({ queryKey: ["low-stock-ingredients"] });
                             } finally {
+                              const formattedRecommended =
+                                item.ai_recommendation_display || `${recommended.toFixed(0)} ${item.unit}`;
                               toast({
                                 title: "Restocked",
-                                description: `${item.name} set to ${newQuantity} ${item.unit}`,
+                                description: `${item.name} set to ${formattedRecommended}`,
                               });
                             }
                           }}

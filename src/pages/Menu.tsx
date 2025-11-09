@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { Plus, TrendingUp, TrendingDown, Loader2, PencilLine, Save, X } from "lucide-react";
+import { Plus, TrendingUp, TrendingDown, Loader2, PencilLine, Save, X, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -188,6 +188,31 @@ export default function Menu() {
     }
   };
 
+  const handleDeleteMenuItem = async (id: string, name: string) => {
+    const confirmation = window.confirm(`Remove "${name}" from the menu?`);
+    if (!confirmation) return;
+
+    try {
+      const { error } = await supabase.from("menu_items").delete().eq("id", id);
+      if (error) throw error;
+
+      await queryClient.invalidateQueries({ queryKey: ["menu-items-with-sales"] });
+      await queryClient.invalidateQueries({ queryKey: ["menu-items"] });
+
+      toast({
+        title: "Menu item removed",
+        description: `"${name}" has been deleted from the menu.`,
+      });
+    } catch (error: any) {
+      console.error("Failed to delete menu item", error);
+      toast({
+        title: "Unable to delete",
+        description: error?.message || "Something went wrong while deleting the menu item.",
+        variant: "destructive",
+      });
+    }
+  };
+
   return (
     <DashboardLayout sidebarFooter={notificationsFooter}>
       <div className="p-8 space-y-8">
@@ -301,14 +326,28 @@ export default function Menu() {
                       )}
                     </TableCell>
                     <TableCell className="text-center">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setActiveMenuItem({ id: item.id, name: item.name })}
-                        disabled={isEditing}
-                      >
-                        Add Recipe
-                      </Button>
+                      <div className="flex items-center justify-center gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setActiveMenuItem({ id: item.id, name: item.name })}
+                          disabled={isEditing}
+                        >
+                          Add Recipe
+                        </Button>
+                        {isEditing ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => handleDeleteMenuItem(item.id, editedValues[item.id]?.name ?? item.name ?? "")}
+                            disabled={isSavingEdits}
+                            aria-label={`Delete ${item.name}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
