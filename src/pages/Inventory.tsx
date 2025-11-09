@@ -22,10 +22,14 @@ import { useIngredients, useLowStockIngredients } from "@/hooks/useIngredients";
 import { AddIngredientDialog } from "@/components/AddIngredientDialog";
 import { ManualInventoryDialog } from "@/components/ManualInventoryDialog";
 import { useToast } from "@/components/ui/use-toast";
+import { useNotifications } from "@/hooks/useNotifications";
+import { NotificationsButton } from "@/components/NotificationsButton";
 
 export default function Inventory() {
   const { data: inventoryItems, isLoading } = useIngredients();
   const { data: lowStockItems } = useLowStockIngredients();
+  const { alerts, isLoading: notificationsLoading } = useNotifications();
+  const notificationsFooter = <NotificationsButton loading={notificationsLoading} items={alerts} />;
   const [isAddIngredientOpen, setIsAddIngredientOpen] = useState(false);
   const [isManualDialogOpen, setIsManualDialogOpen] = useState(false);
   const [manualInventory, setManualInventory] = useState<any[]>([]);
@@ -45,7 +49,7 @@ export default function Inventory() {
 
   if (isLoading) {
     return (
-      <DashboardLayout>
+      <DashboardLayout sidebarFooter={notificationsFooter}>
         <div className="flex items-center justify-center min-h-screen">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
@@ -143,7 +147,7 @@ export default function Inventory() {
   };
 
   return (
-    <DashboardLayout>
+    <DashboardLayout sidebarFooter={notificationsFooter}>
       <div className="p-8 space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

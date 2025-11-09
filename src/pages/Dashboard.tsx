@@ -12,10 +12,13 @@ import {
   TrendingDown,
   Package,
   Loader2,
+  DollarSign,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useLowStockIngredients, useIngredients } from "@/hooks/useIngredients";
 import { useMenuItems, useMenuItemWithSales } from "@/hooks/useMenuItems";
+import { useNotifications } from "@/hooks/useNotifications";
+import { NotificationsButton } from "@/components/NotificationsButton";
 
 export default function Dashboard() {
   const { data: lowStockItems, isLoading: loadingLowStock } =
@@ -24,6 +27,10 @@ export default function Dashboard() {
   const { data: menuItems, isLoading: loadingMenu } = useMenuItems();
   const { data: menuWithSales, isLoading: loadingSales } =
     useMenuItemWithSales();
+  const { alerts, isLoading: notificationsLoading } = useNotifications();
+  const notificationsFooter = (
+    <NotificationsButton loading={notificationsLoading} items={alerts} />
+  );
 
   const inventoryValue = Math.max(
     (ingredients ?? []).reduce((sum, item) => {
@@ -34,6 +41,14 @@ export default function Dashboard() {
     0
   );
 
+  const dailyRevenue = menuWithSales
+    ? menuWithSales.reduce(
+        (sum, item) =>
+          sum + (Number(item.sales) || 0) * (Number((item as any).price) || 0),
+        0
+      )
+    : 0;
+
   const stats = [
     {
       title: "Low Stock Items",
@@ -41,6 +56,13 @@ export default function Dashboard() {
       change: "Need immediate attention",
       icon: AlertCircle,
       variant: "destructive" as const,
+    },
+    {
+      title: "Daily Revenue",
+      value: loadingSales ? "..." : `$${dailyRevenue.toFixed(0)}`,
+      change: "Today's sales volume",
+      icon: DollarSign,
+      variant: "default" as const,
     },
     {
       title: "Total Menu Items",
@@ -70,7 +92,7 @@ export default function Dashboard() {
 
   if (loadingLowStock || loadingMenu || loadingSales) {
     return (
-      <DashboardLayout>
+      <DashboardLayout sidebarFooter={notificationsFooter}>
         <div className="flex items-center justify-center min-h-screen">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
@@ -79,7 +101,7 @@ export default function Dashboard() {
   }
 
   return (
-    <DashboardLayout>
+    <DashboardLayout sidebarFooter={notificationsFooter}>
       <div className="p-8 space-y-8">
         <div>
           <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
@@ -89,7 +111,7 @@ export default function Dashboard() {
         </div>
 
         {/* Stats Grid */}
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-6 md:grid-cols-4 lg:grid-cols-5">
           {stats.map((stat) => (
             <Card key={stat.title}>
               <CardHeader className="flex flex-row items-center justify-between pb-2">

@@ -6,6 +6,7 @@ import {
   Settings,
   ChefHat,
 } from "lucide-react";
+import { ReactNode } from "react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation } from "react-router-dom";
 
@@ -31,7 +32,11 @@ const menuItems = [
   { title: "Settings", url: "/settings", icon: Settings },
 ];
 
-export function AppSidebar() {
+interface AppSidebarProps {
+  footerSlot?: ReactNode;
+}
+
+export function AppSidebar({ footerSlot }: AppSidebarProps) {
   const location = useLocation();
 
   return (
@@ -77,7 +82,8 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="mt-auto border-t border-border p-4">
+      <SidebarFooter className="mt-auto border-t border-border p-4 space-y-4">
+        {footerSlot}
         <ThemeToggle />
       </SidebarFooter>
     </Sidebar>

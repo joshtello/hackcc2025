@@ -6,6 +6,8 @@ import { OrderList } from "@/components/ui/OrderList";
 import type { OrderSuggestion } from "@/components/ui/OrderCard";
 import { Loader2, RefreshCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useNotifications } from "@/hooks/useNotifications";
+import { NotificationsButton } from "@/components/NotificationsButton";
 
 type ApiOrderSuggestion = {
   ingredient: string;
@@ -102,9 +104,11 @@ export default function Simple() {
   }, [data]);
 
   const displaySuggestions = error ? MOCK_SUGGESTIONS : suggestions;
+  const { alerts, isLoading: notificationsLoading } = useNotifications();
+  const notificationsFooter = <NotificationsButton loading={notificationsLoading} items={alerts} />;
 
   return (
-    <DashboardLayout>
+    <DashboardLayout sidebarFooter={notificationsFooter}>
       <div className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-8">
         <header className="mb-8 space-y-3 text-center sm:text-left">
           <h1 className="text-3xl font-bold text-foreground">Simple Restock View</h1>
